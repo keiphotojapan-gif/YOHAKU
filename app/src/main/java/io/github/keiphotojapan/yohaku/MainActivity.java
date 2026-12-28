@@ -406,7 +406,11 @@ public class MainActivity extends Activity {
         loading("コピーを保存しています");
         worker.execute(()->{
             try {
-                src.save(getContentResolver(),export,destination,fileName);
+                src.save(getContentResolver(),export,destination,fileName,percent->
+                    runOnUiThread(()->{
+                        if (busy && !isDestroyed()) waitText.setText(percent>=100
+                            ? "JPEGを書き出しています" : "写真を処理しています  "+percent+"%");
+                    }));
                 runOnUiThread(()->{
                     if(isDestroyed())return;
                     saved=export;

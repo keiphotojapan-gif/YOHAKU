@@ -21,6 +21,7 @@ import android.provider.MediaStore;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.function.IntConsumer;
 
 /** Reads only the chosen content URI. No directory scans or persistent input copies. */
 final class Photo {
@@ -116,12 +117,12 @@ final class Photo {
     }
 
     private static Paint paint(Edit e, boolean original) {
-        Paint p=new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-        if (!original) p.setColorFilter(new ColorMatrixColorFilter(e.matrix()));
+        Paint p=new Paint(Paint.FILTER_BITMAP_FLAG);
+        if (!original && e.hasColorChanges()) p.setColorFilter(new ColorMatrixColorFilter(e.matrix()));
         return p;
     }
 
-    private void render(ContentResolver resolver, Bitmap output, Edit e) throws IOException {
+    private void render(ContentResolver resolver, Bitmap output, Edit e, IntConsumer progress) throws IOException {
         Canvas canvas = new Canvas(output);
         canvas.drawColor(Color.WHITE);
         Paint p=paint(e,false);
@@ -133,6 +134,14 @@ final class Photo {
         canvas.concat(forward);
         int sample=1;
         while (Math.max(visible.width(),visible.height())/sample >= 2*Math.max(frame.width(),frame.height())) sample*=2;
+        // Integer pixel copies and quarter turns do not need bilinear sampling.
+        if (sample==1 && Math.abs(visible.width()-Math.round(visible.width()))<.001f
+                && Math.abs(visible.height()-Math.round(visible.height()))<.001f
+                && Math.abs(visible.left-Math.round(visible.left))<.001f
+                && Math.abs(visible.top-Math.round(visible.top))<.001f
+                && Math.max(visible.width(),visible.height())==Math.max(frame.width(),frame.height())) {
+            p.setFilterBitmap(false);
+        }
         BitmapRegionDecoder decoder = null;
         if ((long)rawWidth*rawHeight > 6000000) {
             try (InputStream in=open(resolver,uri)) {
@@ -144,6 +153,7 @@ final class Photo {
         if (decoder == null) {
             try (InputStream in=open(resolver,uri)) {
                 while ((long)rawWidth*rawHeight/sample/sample > Runtime.getRuntime().maxMemory()/10) sample*=2;
+                if(sample>1) p.setFilterBitmap(true);
                 Bitmap b = BitmapFactory.decodeStream(in,null,options(sample));
                 if (b == null) throw new IOException("Cannot decode photo");
                 canvas.drawBitmap(b, null, new RectF(0,0,rawWidth,rawHeight),p);
@@ -154,8 +164,13 @@ final class Photo {
         // Decode only the intersection of the crop with the source. Overlap for bilinear filtering.
         try {
             final int step=1536*sample;
-            for (int y=Math.max(0,(int)visible.top/step*step);y<Math.min(rawHeight,visible.bottom);y+=step) {
-                for (int x=Math.max(0,(int)visible.left/step*step);x<Math.min(rawWidth,visible.right);x+=step) {
+            int firstX=Math.max(0,(int)visible.left/step*step);
+            int firstY=Math.max(0,(int)visible.top/step*step);
+            int cols=(int)Math.ceil((Math.min(rawWidth,visible.right)-firstX)/step);
+            int rows=(int)Math.ceil((Math.min(rawHeight,visible.bottom)-firstY)/step);
+            int completed=0;
+            for (int y=firstY;y<Math.min(rawHeight,visible.bottom);y+=step) {
+                for (int x=firstX;x<Math.min(rawWidth,visible.right);x+=step) {
                     Rect area=new Rect(Math.max(0,x-sample),Math.max(0,y-sample),
                             Math.min(rawWidth,x+step+sample),Math.min(rawHeight,y+step+sample));
                     Bitmap tile=decoder.decodeRegion(area,options(sample));
@@ -165,6 +180,7 @@ final class Photo {
                     canvas.drawBitmap(tile,null,area,p);
                     canvas.restore();
                     tile.recycle();
+                    progress.accept(++completed*100/Math.max(1,cols*rows));
                 }
             }
         } finally {
@@ -173,14 +189,15 @@ final class Photo {
     }
 
     /** Android 10+ publishes a completed, new MediaStore entry. Older devices use Create Document. */
-    void save(ContentResolver resolver, Edit e, Uri destination, String name) throws IOException {
+    void save(ContentResolver resolver, Edit e, Uri destination, String name, IntConsumer progress) throws IOException {
         int[] size = outputSize(e);
         Bitmap out=Bitmap.createBitmap(size[0],size[1], Bitmap.Config.ARGB_8888);
         Uri target = destination;
         boolean gallery = destination == null;
         boolean complete = false;
         try {
-            render(resolver,out,e);
+            render(resolver,out,e,progress);
+            progress.accept(100);
             ContentValues values=new ContentValues();
             if (gallery && Build.VERSION.SDK_INT>=29) {
                 values.put(MediaStore.Images.Media.DISPLAY_NAME,name);

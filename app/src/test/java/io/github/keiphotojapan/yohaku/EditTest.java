@@ -7,6 +7,19 @@ public class EditTest {
     private static final float EPS=0.001f;
     private static final float[] IDENTITY={1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,1,0};
 
+    @Test public void geometryOnlySkipsColorFiltering(){
+        Edit e=new Edit();
+        e.rotate();
+        e.mirror();
+        e.ratio=3;
+        assertFalse(e.hasColorChanges());
+        e.look=2;
+        assertTrue(e.hasColorChanges());
+        e.amount=0;
+        assertFalse(e.hasColorChanges());
+        e.values[Edit.WARMTH]=1;
+        assertTrue(e.hasColorChanges());
+    }
     @Test public void neutralColorIsIdentity(){
         assertArrayEquals(IDENTITY,new Edit().matrix(),EPS);
     }

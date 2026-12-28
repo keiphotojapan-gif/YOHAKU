@@ -70,6 +70,12 @@ final class Edit implements java.io.Serializable {
         y = (r[1] + r[3] * .5f) / h;
     }
 
+    boolean hasColorChanges() {
+        if (look!=0 && amount>0) return true;
+        for (int value : values) if (value!=0) return true;
+        return false;
+    }
+
     /** One 4x5 transform, shared by the live GPU preview and full-size software export. */
     float[] matrix() {
         float[] a = new float[values.length];
