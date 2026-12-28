@@ -2,6 +2,12 @@
 
 写真を1枚選び、光と色を整えて、JPEGのコピーを保存するAndroidアプリです。Android 8.0以降に対応しています。
 
+<p>
+  <img src="docs/home.jpg" alt="写真の選択とサンプル" width="31%">
+  <img src="docs/adjust.jpg" alt="露出と色の調整画面" width="31%">
+  <img src="docs/crop.jpg" alt="白黒フィルターと正方形の切り抜き" width="31%">
+</p>
+
 ## 使い方
 
 1. 「写真を選ぶ」で端末の画像を開きます。起動画面の列車をタップすると、サンプル写真で試せます。
@@ -29,4 +35,4 @@ JDK 17、Android SDK Platform 35、Build Tools 35.0.0 を使用します。Gradl
 
 Windowsでは `gradlew.bat` を使用します。生成先は `app/build/outputs/apk/debug/app-debug.apk` です。
 
-[GitHub Actions](../../actions/workflows/android.yml) でテスト、APK作成、署名検証を行います。成功した実行の Artifacts から `YOHAKU-debug` をダウンロードして展開できます。デバッグビルドの署名鍵は実行環境ごとに異なるため、更新時にアプリの再インストールが必要な場合があります。リリース署名鍵はリポジトリに含めていません。
+[GitHub Actions](https://github.com/keiphotojapan-gif/YOHAKU/actions/workflows/android.yml) でテスト、APK作成、署名検証を行います。成功した実行の Artifacts から `YOHAKU-debug` をダウンロードして展開できます。デバッグビルドの署名鍵は実行環境ごとに異なるため、更新時にアプリの再インストールが必要な場合があります。リリース署名鍵はリポジトリに含めていません。
