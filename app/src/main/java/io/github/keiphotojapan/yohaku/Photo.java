@@ -13,7 +13,7 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.media.ExifInterface;
+import java.io.File;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -26,6 +26,11 @@ import java.util.function.IntConsumer;
 /** Reads only the chosen content URI. No directory scans or persistent input copies. */
 final class Photo {
     final Uri uri;
+    final String[] meta=new String[4];
+    boolean raw;
+    File cacheDir;
+    private static long rawLimit(){return Math.min(36000000,Runtime.getRuntime().maxMemory()/7);}
+
     final int rawWidth, rawHeight;
     final Bitmap preview;
     private final int exifTurns;
@@ -58,7 +63,27 @@ final class Photo {
         o.inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB);
         return o;
     }
-    static Photo read(ContentResolver resolver, Uri uri) throws IOException {
+    static Photo read(ContentResolver resolver, Uri uri, File cacheDir) throws IOException {
+        String[] meta=new String[4];
+        int orientation=Metadata.read(resolver,uri,meta);
+        if(Metadata.raw(resolver,uri)){
+            File f=Metadata.spool(resolver,uri,cacheDir);
+            try{
+                int[] size=new int[2];
+                Bitmap b=Engine.develop(f.getPath(),true,size,meta,rawLimit());
+                if(b==null)throw new IOException("Unsupported RAW");
+                if(Math.max(b.getWidth(),b.getHeight())>2200){
+                    float scale=2100f/Math.max(b.getWidth(),b.getHeight());
+                    Bitmap reduced=Bitmap.createScaledBitmap(b,Math.max(1,Math.round(b.getWidth()*scale)),Math.max(1,Math.round(b.getHeight()*scale)),true);
+                    if(reduced!=b)b.recycle();
+                    b=reduced;
+                }
+                Photo p=new Photo(uri,size[0],size[1],1,b);
+                p.raw=true;p.cacheDir=cacheDir;
+                System.arraycopy(meta,0,p.meta,0,4);
+                return p;
+            }finally{f.delete();}
+        }
         BitmapFactory.Options info = new BitmapFactory.Options();
         info.inJustDecodeBounds = true;
         try (InputStream in = open(resolver,uri)) {
@@ -66,18 +91,12 @@ final class Photo {
         }
         int w=info.outWidth, h=info.outHeight;
         if (w < 1 || h < 1 || w > 100000 || h > 100000) throw new IOException("Invalid photo");
-        int orientation = 1;
-        try (InputStream in = open(resolver,uri)) {
-            orientation = new ExifInterface(in).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1);
-        } catch (IOException | RuntimeException ignored) {
-            // Many PNG and WebP files have no EXIF block.
-        }
         int sample=1;
         while (Math.max(w,h)/sample > 2560 || (long)w*h/sample/sample > 4000000) sample*=2;
         try (InputStream in=open(resolver,uri)) {
             Bitmap b = BitmapFactory.decodeStream(in, null, options(sample));
             if (b==null) throw new IOException("Decode failed");
-            return new Photo(uri, w, h, orientation, b);
+            Photo p=new Photo(uri,w,h,orientation,b);System.arraycopy(meta,0,p.meta,0,4);return p;
         }
     }
 
@@ -87,8 +106,14 @@ final class Photo {
 
     int[] outputSize(Edit e) {
         float[] c = crop(e);
+        if(e.border>0){
+            Rect area=Borders.area(1000,1000,e);
+            float base=Math.min(c[2]/area.width(),c[3]/area.height());
+            c[2]+=base*(1000-area.width());
+            c[3]+=base*(1000-area.height());
+        }
         // Reserve headroom for the preview, encoder and source tile on lower-memory devices.
-        long pixels = Math.min(36000000L, Runtime.getRuntime().maxMemory()/6);
+        long pixels = Math.min(36000000L, Runtime.getRuntime().maxMemory()/(e.extended()?10:6));
         double scale = Math.min(1, Math.sqrt(pixels / ((double)c[2]*c[3])));
         scale = Math.min(scale, 32760d/Math.max(c[2], c[3]));
         return new int[]{Math.max(1,(int)Math.round(c[2]*scale)), Math.max(1,(int)Math.round(c[3]*scale))};
@@ -108,6 +133,17 @@ final class Photo {
     }
 
     void draw(Canvas canvas, RectF frame, Edit e, boolean original) {
+        canvas.save();
+        canvas.clipRect(frame);
+        int w=Math.max(1,Math.round(frame.width())),h=Math.max(1,Math.round(frame.height()));
+        canvas.translate(frame.left,frame.top);
+        canvas.drawColor(Borders.color(e));
+        Rect area=Borders.area(w,h,e);
+        drawInner(canvas,new RectF(area),e,original);
+        Borders.draw(canvas,w,h,e,meta);
+        canvas.restore();
+    }
+    void drawInner(Canvas canvas, RectF frame,Edit e,boolean original){
         Paint p = paint(e, original);
         canvas.save();
         canvas.clipRect(frame);
@@ -124,9 +160,19 @@ final class Photo {
 
     private void render(ContentResolver resolver, Bitmap output, Edit e, IntConsumer progress) throws IOException {
         Canvas canvas = new Canvas(output);
+        canvas.drawColor(Borders.color(e));
+        Rect inside=Borders.area(output.getWidth(),output.getHeight(),e);
+        canvas.save();
+        canvas.clipRect(inside);
         canvas.drawColor(Color.WHITE);
+        drawOutput(resolver,canvas,inside,e,progress);
+        canvas.restore();
+        Engine.finish(output,e,inside);
+        Borders.draw(canvas,output.getWidth(),output.getHeight(),e,meta);
+    }
+    private void drawOutput(ContentResolver resolver,Canvas canvas,Rect inside,Edit e,IntConsumer progress) throws IOException{
         Paint p=paint(e,false);
-        RectF frame = new RectF(0,0,output.getWidth(),output.getHeight());
+        RectF frame = new RectF(inside);
         Matrix forward = transform(e,frame), inverse = new Matrix();
         if (!forward.invert(inverse)) throw new IOException("Invalid crop");
         RectF visible = new RectF();
@@ -141,6 +187,17 @@ final class Photo {
                 && Math.abs(visible.top-Math.round(visible.top))<.001f
                 && Math.max(visible.width(),visible.height())==Math.max(frame.width(),frame.height())) {
             p.setFilterBitmap(false);
+        }
+        if(raw){
+            File f=Metadata.spool(resolver,uri,cacheDir);
+            try{
+                Bitmap b=Engine.develop(f.getPath(),false,new int[2],new String[4],rawLimit());
+                if(b==null)throw new IOException("RAW export");
+                progress.accept(70);
+                canvas.drawBitmap(b,null,new RectF(0,0,rawWidth,rawHeight),p);
+                b.recycle();
+            }finally{f.delete();}
+            return;
         }
         BitmapRegionDecoder decoder = null;
         if ((long)rawWidth*rawHeight > 6000000) {
@@ -180,7 +237,7 @@ final class Photo {
                     canvas.drawBitmap(tile,null,area,p);
                     canvas.restore();
                     tile.recycle();
-                    progress.accept(++completed*100/Math.max(1,cols*rows));
+                    progress.accept(++completed*91/Math.max(1,cols*rows));
                 }
             }
         } finally {

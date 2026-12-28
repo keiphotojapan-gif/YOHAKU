@@ -1,0 +1,1 @@
+LibRaw 0.22.3 (unmodified), CDDL 1.0. Source: https://www.libraw.org/data/LibRaw-0.22.3.tar.gz

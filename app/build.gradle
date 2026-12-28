@@ -10,8 +10,8 @@ android {
         applicationId 'io.github.keiphotojapan.yohaku'
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 2
+        versionName '0.2.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
@@ -21,3 +21,12 @@ android {
 dependencies {
     testImplementation 'junit:junit:4.13.2'
 }
+
+android.sourceSets.main.jniLibs.srcDirs = ['build/native']
+tasks.register('buildDeveloper', Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'bash', 'tools/native.sh'
+    inputs.files(fileTree('src/main/cpp'), rootProject.file('tools/native.sh'))
+    outputs.dir('build/native')
+}
+tasks.named('preBuild').configure { dependsOn 'buildDeveloper' }

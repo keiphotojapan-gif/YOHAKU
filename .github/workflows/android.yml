@@ -27,12 +27,26 @@ jobs:
           if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           fi
+          if [[ ! -d "$ANDROID_HOME/ndk/27.3.13750724" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;27.3.13750724'
+          fi
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            app/build/develop/obj/*/libraw.a
+            app/build/develop/libraw.tgz
+          key: libraw-r27d-v1-${{ hashFiles('tools/native.sh') }}
       - name: Test and build
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Verify APK signature
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk YOHAKU-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose YOHAKU-debug.apk
+          for cpu in arm64-v8a armeabi-v7a x86_64; do
+            unzip -l YOHAKU-debug.apk "lib/$cpu/libyohaku.so"
+          done
+          if unzip -Z1 YOHAKU-debug.apk | grep -E 'coast\.jpg|sample\.jpg'; then exit 1; fi
           sha256sum YOHAKU-debug.apk
       - uses: actions/upload-artifact@v7
         with:

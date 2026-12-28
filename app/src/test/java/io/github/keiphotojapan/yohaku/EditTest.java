@@ -85,4 +85,29 @@ public class EditTest {
         assertEquals(1,m[18],EPS);
         assertEquals(0,m[19],EPS);
     }
+
+    @Test public void fiftyDistinctLearnedLooks(){
+        assertEquals(51,Edit.LOOKS.length);
+        assertEquals(51,Edit.PRESETS.length);
+        java.util.Set<String> names=new java.util.HashSet<>(), matrices=new java.util.HashSet<>();
+        Edit e=new Edit();
+        for(int i=0;i<=50;i++){
+            e.look=i;
+            assertTrue(names.add(Edit.LOOKS[i]));
+            assertTrue(matrices.add(java.util.Arrays.toString(e.matrix())));
+        }
+    }
+
+    @Test public void extendedEditsAndBorderCanBeUndone(){
+        Edit original=new Edit();
+        assertEquals(81,original.values.length);
+        Edit changed=new Edit(original);
+        changed.border=50; changed.margin=6; changed.signature="Studio";
+        changed.values[80]=68;
+        assertTrue(changed.extended());
+        assertFalse(changed.same(original));
+        assertTrue(changed.same(new Edit(changed)));
+        assertFalse(original.extended());
+        assertEquals("",original.signature);
+    }
 }

@@ -23,7 +23,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
         build();
         if (state!=null && state.containsKey("source")) {
             tab=state.getInt("tab");
-            tool=state.getInt("tool");
+            tool=state.getInt("tool");group=state.getInt("group");
             edit=(Edit)state.getSerializable("edits");
             saved=(Edit)state.getSerializable("saved");
             fileName=state.getString("name");
@@ -91,7 +91,7 @@ public class MainActivity extends Activity {
         if (src!=null) {
             state.putString("source",src.toString());
             state.putInt("tab",tab);
-            state.putInt("tool",tool);
+            state.putInt("tool",tool);state.putInt("group",group);
             state.putSerializable("edits",edit);
             state.putSerializable("saved",saved);
             state.putString("name",fileName);
@@ -126,7 +126,7 @@ public class MainActivity extends Activity {
         previous=null;
         saved=new Edit();
         edit=new Edit();
-        tab=tool=0;
+        tab=tool=group=lookGroup=borderGroup=0;
         preview=null;
         panel=null;
         build();
@@ -163,7 +163,7 @@ public class MainActivity extends Activity {
         v.setFocusable(true);
         v.setBackground(new RippleDrawable(ColorStateList.valueOf(bg==WHITE ? 0x25000000 : 0x28ffffff),
                 round(bg,radius),round(Color.WHITE,radius)));
-        v.setOnClickListener(view->{if(!busy)f.run();});
+        v.setOnClickListener(view->{if(!busy){Iris.pulse(view);f.run();}});
     }
     Glyph icon(int shape,String description,int size,Runnable f) {
         Glyph g=new Glyph(this,shape,WHITE,dp(size));
@@ -196,46 +196,115 @@ public class MainActivity extends Activity {
         blocker.setVisibility(busy?View.VISIBLE:View.GONE);
         root.addView(blocker,MATCH_PARENT,MATCH_PARENT);
     }
+    int group,lookGroup,borderGroup;
+    void histogramDialog(){
+        android.graphics.Bitmap source=preview.processed.result;
+        if(source==null){
+            source=Engine.allocate(240,240);
+            photo.drawInner(new android.graphics.Canvas(source),new android.graphics.RectF(0,0,240,240),edit,false);
+        }
+        int[][] hist=new int[3][128];int max=1;
+        int step=Math.max(1,Math.max(source.getWidth(),source.getHeight())/200);
+        for(int y=0;y<source.getHeight();y+=step)for(int x=0;x<source.getWidth();x+=step){
+            int rgb=source.getPixel(x,y);
+            for(int i=0;i<3;i++)max=Math.max(max,++hist[i][(rgb>>(17-i*8))&127]);
+        }
+        int peak=max;
+        View graph=new View(this){
+            protected void onDraw(android.graphics.Canvas c){
+                android.graphics.Paint p=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                int[] colors={0xadff6d50,0xad68dc96,0xad75aaff};
+                float dx=(getWidth()-dp(32))/128f;
+                for(int i=0;i<3;i++){
+                    p.setColor(colors[i]);
+                    for(int j=0;j<128;j++)c.drawRect(dp(16)+j*dx,getHeight()-dp(8)-(getHeight()-dp(16))*(float)Math.sqrt(hist[i][j]/(float)peak),dp(16)+(j+1)*dx,getHeight()-dp(8),p);
+                }
+            }
+        };
+        LinearLayout box=row(true);
+        box.addView(graph,MATCH_PARENT,dp(162));
+        new AlertDialog.Builder(this).setTitle("RGB ヒストグラム").setView(box).setPositiveButton("閉じる",null).show();
+    }
+    private boolean launched;
     private void home() {
         LinearLayout body=row(!wide);
-        body.setPadding(dp(22),dp(6),dp(22),dp(6));
+        body.setPadding(dp(24),dp(12),dp(24),dp(18));
         root.addView(body,MATCH_PARENT,MATCH_PARENT);
-        LinearLayout actions=wide ? row(true) : body;
-        LinearLayout brand=row(false);
-        ImageView logo=new ImageView(this);
-        logo.setImageResource(R.drawable.icon);
-        brand.addView(logo,dp(40),dp(40));
-        space(brand,7,0);
-        TextView word=label("YOHAKU",20,WHITE,true);
-        word.setLetterSpacing(.24f);
-        brand.addView(word,WRAP_CONTENT,MATCH_PARENT);
-        actions.addView(brand,MATCH_PARENT,dp(wide?72:78));
-        Uri sample=Uri.parse("android.resource://"+getPackageName()+"/"+R.drawable.coast);
-        ImageView art=new ImageView(this);
-        art.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        art.setImageResource(R.drawable.coast);
-        art.setContentDescription("海沿いの列車のサンプル写真を編集");
-        art.setOnClickListener(v->{if(!busy)load(sample);});
-        flex(body,art,1);
-        if (wide) {
-            space(body,20,0);
-            flex(body,actions,1);
-        }
-        space(actions,0,wide?14:24);
+        LinearLayout intro=row(true);
+        Iris iris=new Iris(this);
+        flex(intro,iris,1);
+        TextView word=label("YOHAKU",28,WHITE,true);
+        word.setLetterSpacing(.25f);
+        word.setPadding(dp(7),0,0,0);
+        intro.addView(word,MATCH_PARENT,dp(48));
+        TextView sub=label("P H O T O    S T U D I O",10,GREY,false);
+        sub.setLetterSpacing(.1f);
+        intro.addView(sub,MATCH_PARENT,dp(26));
+        LinearLayout actions=row(true);
+        flex(body,intro,1);
+        if (wide) {space(body,18,0);flex(body,actions,1);}
+        else {space(body,0,Math.min(dp(76),getResources().getDisplayMetrics().heightPixels/12));
+            addCenter(body,actions,Math.min(dp(400),dp(getResources().getConfiguration().screenWidthDp-48)),dp(149));}
         LinearLayout select=row(false);
-        select.addView(new Glyph(this,Glyph.PICTURE,BG,dp(21)),dp(24),MATCH_PARENT);
-        space(select,9,0);
+        select.addView(new Glyph(this,Glyph.PICTURE,BG,dp(22)),dp(25),MATCH_PARENT);
+        space(select,10,0);
         select.addView(label("写真を選ぶ",16,BG,true),WRAP_CONTENT,MATCH_PARENT);
-        button(select,"写真を選ぶ",WHITE,28,this::pick);
-        int maxWidth=Math.min(dp(390),dp(getResources().getConfiguration().screenWidthDp-44));
-        addCenter(actions,select,wide?MATCH_PARENT:maxWidth,dp(52));
-        LinearLayout sampleButton=row(false);
-        sampleButton.addView(label("サンプルで試す",13,GREY,false),WRAP_CONTENT,MATCH_PARENT);
-        space(sampleButton,5,0);
-        sampleButton.addView(new Glyph(this,Glyph.ARROW,GREY,dp(16)),dp(18),MATCH_PARENT);
-        button(sampleButton,"サンプルで試す",0,26,()->load(sample));
-        actions.addView(sampleButton,dp(190),dp(54));
-        space(actions,0,wide?0:8);
+        button(select,"写真を選ぶ",WHITE,30,this::pick);
+        actions.addView(select,MATCH_PARENT,dp(56));
+        space(actions,0,10);
+        LinearLayout raw=row(false);
+        TextView badge=label("RAW",12,ACCENT,true);
+        badge.setTypeface(Typeface.MONOSPACE);
+        raw.addView(badge,dp(38),MATCH_PARENT);
+        raw.addView(label("を開く",14,WHITE,false),WRAP_CONTENT,MATCH_PARENT);
+        button(raw,"RAWを開く",0xff222224,28,this::pickRaw);
+        actions.addView(raw,MATCH_PARENT,dp(50));
+        TextView help=label("ARW   /   DNG   /   NEF   /   CR2   /   CR3   /   RAF",10,GREY,false);
+        actions.addView(help,MATCH_PARENT,dp(32));
+        if(!launched){iris.reveal();Iris.enter(word,dp(10),120);Iris.enter(sub,dp(8),185);Iris.enter(actions,dp(16),180);launched=true;}
+    }
+    private void pickRaw(){
+        try{
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),PICK);
+        } catch(ActivityNotFoundException ex){toast("ファイルを開けませんでした");}
+    }
+    void sign(){
+        EditText text=new EditText(this);
+        text.setSingleLine();text.setHint("空欄ならカメラ名を表示");text.setText(edit.signature);
+        text.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(48)});
+        new AlertDialog.Builder(this).setTitle("縁に入れる署名").setView(text)
+            .setNegativeButton("キャンセル",null).setPositiveButton("適用",(d,i)->{
+                change(()->{edit.signature=text.getText().toString().trim();if(edit.border<=10)edit.border=46;});
+                panel.rebuild();refresh();
+            }).show();
+    }
+    void autoTone(){
+        int[] hist=histogram();
+        int n=0;long sum=0;
+        for(int i=0;i<256;i++){n+=hist[i];sum+=i*hist[i];}
+        int lo=0,hi=255;
+        for(int count=0;lo<254 && count<n*.025;lo++)count+=hist[lo];
+        for(int count=0;hi>0 && count<n*.025;hi--)count+=hist[hi];
+        int mid=(int)(sum/Math.max(1,n));
+        final int left=lo,right=hi;
+        change(()->{
+            edit.values[0]=(int)Edit.bound((117-mid)*.59f,-36,36);
+            edit.values[1]=(int)Edit.bound((215-right+left)*.4f,-18,32);
+            edit.values[6]=right>230?-24:8;edit.values[7]=left<28?21:-6;
+            edit.values[8]=(int)Edit.bound((238-right)*.44f,-18,25);
+            edit.values[9]=(int)Edit.bound((12-left)*.62f,-30,9);
+            edit.values[10]=12;
+        });
+    }
+    private int[] histogram(){
+        int[] h=new int[256];
+        android.graphics.Bitmap b=photo.preview;
+        int step=Math.max(1,Math.max(b.getWidth(),b.getHeight())/120);
+        for(int y=0;y<b.getHeight();y+=step)for(int x=0;x<b.getWidth();x+=step){
+            int rgb=b.getPixel(x,y); h[((rgb>>16&255)*54+(rgb>>8&255)*183+(rgb&255)*19)>>8]++;
+        }
+        return h;
     }
     private void editor() {
         LinearLayout page=row(true);
@@ -296,13 +365,13 @@ public class MainActivity extends Activity {
         tab=index;
         preview.setCropMode(index==2);
         panel.rebuild();
-        refresh();
+        Iris.enter(panel,dp(8),0);refresh();
     }
     void refresh() {
         if (preview==null || photo==null) return;
-        preview.invalidate();
+        preview.processed.request();preview.invalidate();
         int[] size=photo.outputSize(edit);
-        dimensions.setText(size[0]+" × "+size[1]);
+        dimensions.setText((photo.raw?"RAW   ":"")+size[0]+" × "+size[1]);
         enable(undo,!history.isEmpty());
         enable(redo,!future.isEmpty());
         enable(reset,!edit.same(new Edit()));
@@ -376,16 +445,17 @@ public class MainActivity extends Activity {
     private void load(Uri source) {
         if(busy)return;
         opening=source;
-        loading("写真を開いています");
+        loading("写真を読み込んでいます");
         worker.execute(()->{
             try {
-                Photo loaded=Photo.read(getContentResolver(),source);
+                Photo loaded=Photo.read(getContentResolver(),source,getCacheDir());
                 runOnUiThread(()->{
                     if (isFinishing() || isDestroyed()) return;
                     photo=loaded;
                     opening=null;
                     loading(null);
                     build();
+                    Iris.enter(preview,dp(7),0);Iris.enter(panel,dp(18),50);
                     if(queuedSave!=null) {Uri u=queuedSave;queuedSave=null;save(u);}
                 });
             } catch (Exception | OutOfMemoryError error) {
@@ -394,7 +464,7 @@ public class MainActivity extends Activity {
                     opening=queuedSave=null;
                     loading(null);
                     goHome();
-                    toast("この写真を開けませんでした。別の写真を選んでください");
+                    toast("読み込めませんでした。画像形式やRAWの圧縮方式を確認してください");
                 });
             }
         });
@@ -415,6 +485,7 @@ public class MainActivity extends Activity {
                     if(isDestroyed())return;
                     saved=export;
                     loading(null);
+                    preview.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
                     toast(destination==null?"Pictures/YOHAKU に保存しました":"コピーを保存しました");
                 });
             } catch (Exception | OutOfMemoryError error) {

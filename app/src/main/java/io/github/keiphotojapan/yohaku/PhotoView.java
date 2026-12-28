@@ -11,6 +11,7 @@ import android.view.View;
 /** A full-frame working preview. A hold compares color; the crop tool owns pan and pinch. */
 final class PhotoView extends View {
     private final MainActivity host;
+    final Preview processed;
     private final RectF frame = new RectF();
     private final ScaleGestureDetector scale;
     private float lastX, lastY;
@@ -20,6 +21,7 @@ final class PhotoView extends View {
     PhotoView(MainActivity host) {
         super(host);
         this.host = host;
+        processed=new Preview(host,this);
         setClickable(true);
         setContentDescription("写真を長押しして色の調整前と比較");
         scale = new ScaleGestureDetector(host, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -54,14 +56,15 @@ final class PhotoView extends View {
     @Override protected void onDraw(Canvas canvas) {
         Photo photo=host.photo;
         if (photo==null) return;
-        float[] c=photo.crop(host.edit);
+        int[] size=photo.outputSize(host.edit);float[] c={0,0,size[0],size[1]};
         float k=Math.min(getWidth()/c[2],getHeight()/c[3]);
         float w=c[2]*k,h=c[3]*k;
         float left=(getWidth()-w)/2f,top=(getHeight()-h)/2f;
         frame.set(left,top,left+w,top+h);
         canvas.drawColor(0xff0e0e0f);
         canvas.drawRect(frame,white());
-        photo.draw(canvas,frame,host.edit,compare);
+        if(!compare&&processed.result!=null)canvas.drawBitmap(processed.result,null,frame,new Paint(Paint.FILTER_BITMAP_FLAG));
+        else photo.draw(canvas,frame,host.edit,compare);
         if (cropping && !compare) {
             ink.setColor(0x95ffffff);
             ink.setStrokeWidth(Math.max(1,host.dp(.65f)));
