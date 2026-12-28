@@ -1,0 +1,39 @@
+name: Android APK
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare Android SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Test and build
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify APK signature
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk YOHAKU-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose YOHAKU-debug.apk
+          sha256sum YOHAKU-debug.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: YOHAKU-debug
+          path: YOHAKU-debug.apk
+          if-no-files-found: error
+          retention-days: 30
